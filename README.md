@@ -10,12 +10,14 @@ O posicionamento da estrutura configura um problema clássico de controle em mal
 
 ## Definição do Sistema
 
-- **Variável controlada (θ):** ângulo de inclinação da placa solar, na faixa de 0° a 180°.
-- **Variável manipulada (u):** sinal de acionamento do motor via PWM, na faixa de 0% a 100%.
-- **Sensor:** inclinômetro acoplado ao eixo de rotação para leitura contínua do ângulo real do painel.
-- **Atuador:** atuador elétrico linear responsável por aplicar força mecânica na estrutura até o ângulo alvo.
-- **Perturbações (d):** rajadas de vento, condições climáticas adversas e acúmulo de folhas ou sujeira que alteram o atrito e a carga no eixo.
-- **Pontos de operação (*Set Points*):** 30° (manhã), 90° (meio-dia) e 150° (tarde).
+| Elemento | Descrição | Faixa de Operação |
+| :--- | :--- | :--- |
+| Variável controlada (θ) | Ângulo de inclinação do painel solar | $0^\circ$ a $180^\circ$ |
+| Variável manipulada (u) | Sinal de acionamento do atuador (PWM) | $0\%$ a $100\%$ |
+| Referência (SP) | Ângulos alvo (manhã, meio-dia e tarde) | $30^\circ$, $90^\circ$ e $150^\circ$ |
+| Sensor | Inclinômetro no eixo de rotação | $0^\circ$ a $180^\circ$ |
+| Atuador | Atuador elétrico linear | $0\%$ a $100\%$ |
+| Perturbação (d) | Rajadas de vento, clima e atrito no eixo | $1^\circ/\mathrm{passo}$ |
 
 ## Modelagem e Calibração da Planta
 
@@ -49,6 +51,20 @@ $$
 \theta[k] = 0,9 \cdot \theta[k-1] + 0,2 \cdot u[k] - d
 $$
 
+### Verificação do Atuador nos Pontos de Operação
+
+Isolando o sinal de controle $u$ na equação de regime permanente, obtém-se o percentual de atuação necessário para manter cada *set point* em equilíbrio:
+
+$$
+u = \frac{(1 - a) \cdot SP + d}{b} = \frac{0,1 \cdot SP + d}{0,2}
+$$
+
+Avaliando os três pontos de operação sob a perturbação nominal ($d = 1^\circ$) e na condição sem vento ($d = 0^\circ$):
+
+- **$SP_1 = 30^\circ$:** $u = 20\%$ com perturbação ($15\%$ sem vento), mantendo margem para redução.
+- **$SP_2 = 90^\circ$:** $u = 50\%$ com perturbação ($45\%$ sem vento), operando no centro da faixa.
+- **$SP_3 = 150^\circ$:** $u = 80\%$ com perturbação ($75\%$ sem vento), preservando folga antes da saturação para compensar rajadas adicionais.
+
 ## Projeto do Controlador Fuzzy-PD
 
 O controlador utiliza duas entradas — erro ($\varepsilon$) e variação do erro ($\Delta\varepsilon$) — e gera o sinal de atuação ($u$) de 0% a 100%.
@@ -77,9 +93,55 @@ Avaliando os limites físicos de operação:
 
 Para manter a simetria do universo de discurso com margem para rajadas mais fortes, adotou-se o intervalo $[-20^\circ, +20^\circ]$. A tolerância da variação do erro foi definida em $\Delta\varepsilon_{\mathrm{tol}} = \pm 0,2^\circ$ com base em dois critérios: pela própria sensibilidade da planta ($b = 0,2^\circ/\%$), um ajuste mínimo de 1% no sinal de controle produz uma variação angular de $0,2^\circ$ por passo; e, do ponto de vista de instrumentação, inclinômetros MEMS de 10 bits operando em $\pm 2g$ (sensibilidade de $3,9\text{ mg/LSB}$) apresentam resolução angular próxima de $\arcsin(0,0039) \approx 0,22^\circ$ (Fisher, 2010), evitando que variações de quantização do sensor disparem correções desnecessárias.
 
+### Funções de Pertinência
+
+As entradas são mapeadas em cinco conjuntos linguísticos (`MN`, `PN`, `ZE`, `PP` e `MP`), com funções triangulares na região central delimitadas pelas tolerâncias e trapezoidais nos extremos. A saída utiliza cinco funções triangulares distribuídas uniformemente entre 0% e 100% (`MB`, `B`, `M`, `A` e `MA`).
+
+- **Erro ($\varepsilon \in [-180^\circ, +180^\circ]$):**
+  - `MN` (trapezoidal): $[-180,\ -180,\ -4,\ -2]$
+  - `PN` (triangular): $[-4,\ -2,\ 0]$
+  - `ZE` (triangular): $[-2,\ 0,\ 2]$
+  - `PP` (triangular): $[0,\ 2,\ 4]$
+  - `MP` (trapezoidal): $[2,\ 4,\ 180,\ 180]$
+- **Variação do erro ($\Delta\varepsilon \in [-20^\circ, +20^\circ]$):**
+  - `MN` (trapezoidal): $[-20,\ -20,\ -0,4,\ -0,2]$
+  - `PN` (triangular): $[-0,4,\ -0,2,\ 0]$
+  - `ZE` (triangular): $[-0,2,\ 0,\ 0,2]$
+  - `PP` (triangular): $[0,\ 0,2,\ 0,4]$
+  - `MP` (trapezoidal): $[0,2,\ 0,4,\ 20,\ 20]$
+- **Atuação ($u \in [0\%, 100\%]$):**
+  - `MB` (triangular): $[0,\ 0,\ 25]$
+  - `B` (triangular): $[0,\ 25,\ 50]$
+  - `M` (triangular): $[25,\ 50,\ 75]$
+  - `A` (triangular): $[50,\ 75,\ 100]$
+  - `MA` (triangular): $[75,\ 100,\ 100]$
+
+### Base de Regras
+
+A base de regras relaciona o erro ($\varepsilon$) e a variação do erro ($\Delta\varepsilon$) para determinar o nível de atuação ($u$), empregando o operador mínimo (lógica E) na combinação dos antecedentes e o operador máximo (lógica OU) na agregação das regras ativadas - assim como mostrado pelo monitor.
+
+| $\varepsilon \setminus \Delta\varepsilon$ | MN | PN | ZE | PP | MP |
+| :---: | :---: | :---: | :---: | :---: | :---: |
+| **MN** | MA | MA | MA | A | M |
+| **PN** | MA | MA | A | M | B |
+| **ZE** | MA | A | M | B | MB |
+| **PP** | A | M | B | MB | MB |
+| **MP** | M | B | MB | MB | MB |
+
+A construção da matriz baseou-se na simetria diagonal implementada em sala.
+
+- **Erro negativo e variação negativa ($\varepsilon < 0$, $\Delta\varepsilon < 0$):** o painel está abaixo do ângulo de referência e continua descendo, afastando-se do alvo. Aplica-se atuação forte (`MA` ou `A`) para reverter a queda e elevar a estrutura.
+- **Erro negativo e variação positiva ($\varepsilon < 0$, $\Delta\varepsilon > 0$):** o painel ainda está abaixo da referência, mas já se movimenta para cima em direção ao alvo. A atuação é reduzida gradualmente (`A` para `M`) para amortecer a aproximação e evitar sobressinal.
+- **Erro positivo e variação negativa ($\varepsilon > 0$, $\Delta\varepsilon < 0$):** o painel encontra-se acima do alvo, porém já está descendo em direção ao *set point*. Mantém-se atuação moderada (`M` ou `B`) para frear a descida e impedir que o ângulo ultrapasse a referência para baixo.
+- **Erro positivo e variação positiva ($\varepsilon > 0$, $\Delta\varepsilon > 0$):** o painel está acima da referência e continua subindo. Reduz-se fortemente o comando (`B` ou `MB`) para conter o avanço e trazer a placa de volta ao ângulo desejado.
+
 ### Inferência e Defuzzificação
 
-As entradas são mapeadas em cinco conjuntos linguísticos (`MN`, `PN`, `ZE`, `PP` e `MP`), com funções triangulares na região central delimitadas pelas tolerâncias e trapezoidais nos extremos. A saída utiliza cinco funções triangulares distribuídas entre 0% e 100% (`MB`, `B`, `M`, `A` e `MA`). A inferência segue o método de Mamdani (operador mínimo para regras do tipo E e máximo para agregação) e a defuzzificação é feita pelo método do centroide, com saturação final do comando entre 0% e 100%.
+Após a inferência pelo método de Mamdani e a agregação das regras ativas, o conjunto fuzzy resultante $\mu_{\mathrm{agg}}(u)$ é convertido em um valor numérico único pelo método do centroide:
+
+$$
+u^* = \frac{\sum_{i=1}^{N} u_i \cdot \mu_{\mathrm{agg}}(u_i)}{\sum_{i=1}^{N} \mu_{\mathrm{agg}}(u_i)}
+$$
 
 ## Declaração de Uso de Inteligência Artificial
 
