@@ -95,20 +95,22 @@ Para manter a simetria do universo de discurso com margem para rajadas mais fort
 
 ### Funções de Pertinência
 
-As entradas são mapeadas em cinco conjuntos linguísticos (`MN`, `PN`, `ZE`, `PP` e `MP`), com funções triangulares na região central delimitadas pelas tolerâncias e trapezoidais nos extremos. A saída utiliza cinco funções triangulares distribuídas uniformemente entre 0% e 100% (`MB`, `B`, `M`, `A` e `MA`).
+As entradas são mapeadas em cinco conjuntos linguísticos (`MN`, `PN`, `ZE`, `PP` e `MP`) e a saída utiliza cinco funções triangulares distribuídas uniformemente entre 0% e 100% (`MB`, `B`, `M`, `A` e `MA`).
+
+Na validação em malha fechada discreta, constatou-se que utilizar diretamente as tolerâncias físicas ($\pm 2^\circ$ e $\pm 0{,}2^\circ$) como largura das funções centrais gera ganho proporcional local elevado ($K_p = 25\%/2^\circ = 12{,}5\%/^\circ \Rightarrow b \cdot K_p = 2{,}5 > 1{,}9$) e saturação imediata de $\Delta\varepsilon$, levando o sistema a oscilações sustentadas (ciclo limite). Para garantir estabilidade e amortecimento na planta discreta ($\theta[k] = 0{,}9\,\theta[k-1] + 0{,}2\,u[k] - d$), as funções de pertinência das entradas foram sintonizadas para largura central de $\pm 5^\circ$ no erro ($b \cdot K_p = 1{,}0$) e distribuição uniforme em $[-20^\circ, +20^\circ]$ na variação do erro:
 
 - **Erro ($\varepsilon \in [-180^\circ, +180^\circ]$):**
-  - `MN` (trapezoidal): $[-180,\ -180,\ -4,\ -2]$
-  - `PN` (triangular): $[-4,\ -2,\ 0]$
-  - `ZE` (triangular): $[-2,\ 0,\ 2]$
-  - `PP` (triangular): $[0,\ 2,\ 4]$
-  - `MP` (trapezoidal): $[2,\ 4,\ 180,\ 180]$
+  - `MN` (trapezoidal): $[-180,\ -180,\ -10,\ -5]$
+  - `PN` (triangular): $[-10,\ -5,\ 0]$
+  - `ZE` (triangular): $[-5,\ 0,\ 5]$
+  - `PP` (triangular): $[0,\ 5,\ 10]$
+  - `MP` (trapezoidal): $[5,\ 10,\ 180,\ 180]$
 - **Variação do erro ($\Delta\varepsilon \in [-20^\circ, +20^\circ]$):**
-  - `MN` (trapezoidal): $[-20,\ -20,\ -0,4,\ -0,2]$
-  - `PN` (triangular): $[-0,4,\ -0,2,\ 0]$
-  - `ZE` (triangular): $[-0,2,\ 0,\ 0,2]$
-  - `PP` (triangular): $[0,\ 0,2,\ 0,4]$
-  - `MP` (trapezoidal): $[0,2,\ 0,4,\ 20,\ 20]$
+  - `MN` (triangular): $[-20,\ -20,\ -10]$
+  - `PN` (triangular): $[-20,\ -10,\ 0]$
+  - `ZE` (triangular): $[-10,\ 0,\ 10]$
+  - `PP` (triangular): $[0,\ 10,\ 20]$
+  - `MP` (triangular): $[10,\ 20,\ 20]$
 - **Atuação ($u \in [0\%, 100\%]$):**
   - `MB` (triangular): $[0,\ 0,\ 25]$
   - `B` (triangular): $[0,\ 25,\ 50]$
