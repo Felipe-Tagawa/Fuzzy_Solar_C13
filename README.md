@@ -145,9 +145,29 @@ $$
 u^* = \frac{\sum_{i=1}^{N} u_i \cdot \mu_{\mathrm{agg}}(u_i)}{\sum_{i=1}^{N} \mu_{\mathrm{agg}}(u_i)}
 $$
 
+## Integração MQTT
+
+O código do simulador ([sketch.ino](sketch.ino)) está estruturado nas seis etapas de controle — **leitura**, **fuzzificação**, **inferência**, **defuzzificação**, **atuação** e **publicação** — e se conecta ao broker MQTT público `broker.hivemq.com` (porta `1883`) utilizando a rede virtual `Wokwi-GUEST` e a biblioteca `PubSubClient` declarada em [libraries.txt](libraries.txt).
+
+### Tópicos MQTT
+
+| Direção | Tópico | Payload | Função |
+| :--- | :--- | :--- | :--- |
+| ESP32 $\rightarrow$ Broker | `c213/fuzzy_solar_c13/telemetry` | JSON (`k`, `sp`, `pv`, `err`, `derr`, `u`, `d`, `auto`) | Telemetria publicada a cada passo (`200 ms`) |
+| Broker $\rightarrow$ ESP32 | `c213/fuzzy_solar_c13/cmd/sp` | `"30"`, `"90"`, `"150"` (ou `0..180`) | Altera o *set point* remotamente |
+| Broker $\rightarrow$ ESP32 | `c213/fuzzy_solar_c13/cmd/disturbance` | Valor numérico em °/passo (ex.: `"0"`, `"1"`) | Ajusta a perturbação de vento ($d$) |
+| Broker $\rightarrow$ ESP32 | `c213/fuzzy_solar_c13/cmd/auto` | `"1"`, `"0"` ou `"toggle"` | Liga/desliga o ciclo automático `30° → 90° → 150°` |
+| Broker $\rightarrow$ ESP32 | `c213/fuzzy_solar_c13/cmd/reset` | `"1"` | Reinicia a simulação ($\theta = 0^\circ$) |
+
 ## Declaração de Uso de Inteligência Artificial
 
-Ferramentas de inteligência artificial foram utilizadas como apoio pontual na elaboração deste trabalho, restringindo-se a duas finalidades específicas. A primeira consistiu no auxílio à busca de referências bibliográficas técnicas, etapa essencial para fundamentar fisicamente a escolha das tolerâncias do controlador e evitar a definição arbitrária desses valores. A segunda envolveu a transcrição e formatação de equações previamente deduzidas pelo grupo para a sintaxe LaTeX em Markdown, visando melhorar a clareza visual e a organização da documentação.
+Ferramentas de inteligência artificial foram utilizadas como apoio pontual na elaboração deste trabalho, restringindo-se às seguintes finalidades:
+
+1. **Busca de referências bibliográficas técnicas:** etapa utilizada para fundamentar fisicamente a escolha das tolerâncias do controlador e evitar a definição arbitrária desses valores.
+2. **Transcrição e formatação matemática:** conversão de equações previamente deduzidas pelo grupo para a sintaxe LaTeX em Markdown, visando melhorar a clareza visual e a organização da documentação.
+3. **Documentação e organização do código-fonte:** apoio na adição de comentários concisos, na separação do código em funções claras conforme a estrutura do trabalho e na integração da comunicação MQTT no simulador.
+
+Todo o código, parâmetros da planta, regras fuzzy e decisões de projeto foram revisados, validados e dominados pelos integrantes do grupo.
 
 ## Referências
 
