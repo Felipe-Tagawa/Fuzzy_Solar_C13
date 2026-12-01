@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard Fuzzy Solar</title>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.3.4/dist/mqtt.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+:root{--bg:#f4f6fa;--card:#fff;--ink:#1c2333;--mut:#667089;--line:#e1e5ee;--pv:#e8590c;--sp:#1c2333;--err:#d6336c;--u:#2b8a3e;--acc:#3b5bdb;--ok:#2b8a3e;--bad:#c92a2a;--sky1:#dbe9ff;--sky2:#fff4d6}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1420;--card:#171e2e;--ink:#e8ecf5;--mut:#8b96b0;--line:#2a3349;--pv:#ff922b;--sp:#e8ecf5;--err:#f783ac;--u:#69db7c;--acc:#748ffc;--sky1:#1a2740;--sky2:#2c2a1a}}
+:root[data-theme=dark]{--bg:#0f1420;--card:#171e2e;--ink:#e8ecf5;--mut:#8b96b0;--line:#2a3349;--pv:#ff922b;--sp:#e8ecf5;--err:#f783ac;--u:#69db7c;--acc:#748ffc;--sky1:#1a2740;--sky2:#2c2a1a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,Segoe UI,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0;z-index:5}
+h1{font-size:18px;margin:0}h1 small{display:block;font-weight:400;color:var(--mut);font-size:12px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+main{display:grid;grid-template-columns:repeat(12,1fr);gap:12px;padding:12px 16px;max-width:1400px;margin:auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.card h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:0 0 8px}
+.c3{grid-column:span 3}.c4{grid-column:span 4}.c5{grid-column:span 5}.c6{grid-column:span 6}.c7{grid-column:span 7}.c8{grid-column:span 8}.c12{grid-column:span 12}
+@media(max-width:980px){.c3,.c4,.c5,.c6,.c7,.c8{grid-column:span 12}}
+button,select,input[type=number]{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer}
+button:hover{border-color:var(--acc)}button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+button.sp{flex:1;font-weight:600;padding:12px 8px}
+.pill{display:inline-flex;gap:6px;align-items:center;padding:4px 10px;border-radius:999px;border:1px solid var(--line);font-size:12px}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--bad)}.dot.ok{background:var(--ok)}.dot.wait{background:#f59f00}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px}
+.kpi{border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.kpi span{font-size:11px;color:var(--mut);text-transform:uppercase}.kpi b{display:block;font-size:24px;font-variant-numeric:tabular-nums}
+.kpi i{font-style:normal;font-size:12px;color:var(--mut)}
+input[type=range]{width:100%;accent-color:var(--acc)}
+label{font-size:12px;color:var(--mut)}
+.ctl{margin-top:10px}
+.chart{position:relative;height:230px}
+.sky{border-radius:10px;background:linear-gradient(var(--sky1),var(--sky2));}
+svg text{fill:var(--ink);font-size:11px}
+table.m{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}table.m td,table.m th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:right}table.m th:first-child,table.m td:first-child{text-align:left}
+th{font-size:11px;color:var(--mut);font-weight:600}
+.rules{display:grid;grid-template-columns:34px repeat(5,1fr);gap:3px;font-size:11px;text-align:center}
+.rules div{padding:6px 0;border-radius:5px;background:var(--bg);position:relative;overflow:hidden}
+.rules .h{background:none;color:var(--mut);font-weight:600}
+.rules .cell b{position:relative;z-index:1}.rules .cell i{position:absolute;inset:0;background:var(--acc);opacity:0}
+.bars .b{display:grid;grid-template-columns:30px 1fr 38px;gap:6px;align-items:center;margin:3px 0;font-size:12px}
+.bars .t{height:10px;background:var(--bg);border-radius:5px;overflow:hidden}.bars .t i{display:block;height:100%;background:var(--acc);width:0}
+.log{font:11px ui-monospace,Consolas,monospace;color:var(--mut);max-height:90px;overflow:auto;margin-top:6px}
+.note{font-size:12px;color:var(--mut)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Dashboard Fuzzy-PD · Painel Solar<small>Controle de orientação 0–180° · planta θ[k]=0,9·θ[k−1]+0,2·u[k]−d</small></h1>
+  <div class="row">
+    <span class="pill"><span class="dot" id="dot"></span><span id="status">desconectado</span></span>
+    <div class="row" role="group" aria-label="Fonte de dados">
+      <button id="mMqtt" class="on" title="Recebe a telemetria do ESP32/Wokwi">MQTT (Wokwi)</button>
+      <button id="mSim" title="Roda o mesmo controlador aqui no navegador">Simulação local</button>
+    </div>
+    <button id="theme" title="Alternar tema">◐</button>
+  </div>
+</header>
+
+<main>
+  <section class="card c12">
+    <h2>Valores em tempo real</h2>
+    <div class="kpis">
+      <div class="kpi"><span>Variável controlada θ</span><b id="kPv" style="color:var(--pv)">–</b><i>graus</i></div>
+      <div class="kpi"><span>Set point</span><b id="kSp">–</b><i>graus</i></div>
+      <div class="kpi"><span>Erro (θ−SP)</span><b id="kErr" style="color:var(--err)">–</b><i>graus</i></div>
+      <div class="kpi"><span>Δ Erro</span><b id="kDe">–</b><i>graus/passo</i></div>
+      <div class="kpi"><span>Saída u</span><b id="kU" style="color:var(--u)">–</b><i>% do atuador</i></div>
+      <div class="kpi"><span>Perturbação d</span><b id="kD">–</b><i>°/passo</i></div>
+      <div class="kpi"><span>Passo k</span><b id="kK">–</b><i id="kT">t = – s</i></div>
+    </div>
+  </section>
+
+  <section class="card c4">
+    <h2>Comandos</h2>
+    <div class="row">
+      <button class="sp" data-sp="30">SP1 · 30°<br><small>manhã</small></button>
+      <button class="sp" data-sp="90">SP2 · 90°<br><small>meio-dia</small></button>
+      <button class="sp" data-sp="150">SP3 · 150°<br><small>tarde</small></button>
+    </div>
+    <div class="ctl"><label>Set point livre: <b id="spv">60</b>°</label>
+      <div class="row"><input type="range" id="spRange" min="0" max="180" step="1" value="60" style="flex:1"><button id="spSend">Enviar</button></div></div>
+    <div class="ctl"><label>Perturbação (vento/atrito) d: <b id="dv">1,0</b> °/passo</label>
+      <div class="row"><input type="range" id="dRange" min="0" max="5" step="0.5" value="1" style="flex:1"><button id="dSend">Aplicar</button></div></div>
+    <div class="ctl row">
+      <button id="bAuto">Ciclo automático: ?</button>
+      <button id="bReset">Reiniciar (θ=0°)</button>
+      <button id="bPause">Pausar gráficos</button>
+      <button id="bCsv">Exportar CSV</button>
+    </div>
+    <div class="ctl" id="simOnly" hidden><label>Velocidade da simulação: <b id="spdv">1×</b></label>
+      <input type="range" id="spd" min="1" max="10" step="1" value="1"></div>
+    <div class="log" id="log"></div>
+  </section>
+
+  <section class="card c4">
+    <h2>Painel solar (posição real × referência)</h2>
+    <svg id="panel" class="sky" viewBox="0 0 320 190" width="100%">
+      <path d="M30 170 A130 130 0 0 1 290 170" fill="none" stroke="var(--line)" stroke-width="2" stroke-dasharray="4 4"/>
+      <g id="sunG"><circle r="11" fill="#fab005"/><g stroke="#fab005" stroke-width="2"><line x1="0" y1="-17" x2="0" y2="-14"/><line x1="0" y1="17" x2="0" y2="14"/><line x1="-17" y1="0" x2="-14" y2="0"/><line x1="17" y1="0" x2="14" y2="0"/></g></g>
+      <line x1="160" y1="170" x2="160" y2="140" stroke="var(--mut)" stroke-width="5"/>
+      <g id="panelG" transform="translate(160,140)"><rect x="-55" y="-5" width="110" height="10" rx="3" fill="#364fc7"/><rect x="-52" y="-3" width="104" height="2" fill="#91a7ff"/></g>
+      <rect x="10" y="168" width="300" height="6" fill="var(--mut)" rx="3"/>
+      <text x="14" y="186">0° (leste)</text><text x="258" y="186">180° (oeste)</text><text x="132" y="14" id="angTxt">θ = –</text>
+    </svg>
+    <p class="note" style="margin:6px 0 0">O sol marca o set point; o painel mostra θ. Convenção: 0° = horizonte leste, 90° = zênite.</p>
+  </section>
+
+  <section class="card c4">
+    <h2>Desempenho no set point atual</h2>
+    <table class="m"><tr><th>Métrica</th><th>Valor</th></tr>
+      <tr><td>Set point acompanhado</td><td id="mSp">–</td></tr>
+      <tr><td>Tempo de acomodação (±2°)</td><td id="mTs">–</td></tr>
+      <tr><td>Sobressinal</td><td id="mOs">–</td></tr>
+      <tr><td>Erro de regime (média 10 últ.)</td><td id="mEss">–</td></tr>
+      <tr><td>Atuação em regime</td><td id="mU">–</td></tr>
+    </table>
+    <h2 style="margin-top:12px">Histórico por set point</h2>
+    <table class="m" id="hist"><tr><th>SP</th><th>ts (s)</th><th>Sobr.</th><th>e_ss</th></tr></table>
+  </section>
+
+  <section class="card c8"><h2>Resposta temporal: θ (PV) × set point</h2><div class="chart"><canvas id="cPv"></canvas></div></section>
+  <section class="card c4"><h2>Fuzzificação ao vivo</h2>
+    <div class="bars" id="barsE"></div><div class="bars" id="barsDE" style="margin-top:8px"></div></section>
+
+  <section class="card c4"><h2>Erro (°)</h2><div class="chart"><canvas id="cErr"></canvas></div></section>
+  <section class="card c4"><h2>Saída do controlador u (%)</h2><div class="chart"><canvas id="cU"></canvas></div></section>
+  <section class="card c4"><h2>Regras ativas (erro × Δerro)</h2>
+    <div class="rules" id="rules"></div><p class="note" style="margin:6px 0 0">Intensidade = força de disparo (mín.) de cada regra.</p></section>
+</main>
+
+<script>
+"use strict";
+const T = "c213/fuzzy_solar_c13/", TS = 0.2, WIN = 300;
+const $ = id => document.getElementById(id);
+const fmt = (x, n = 2) => (x == null || isNaN(x)) ? "–" : x.toFixed(n).replace(".", ",");
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+
+/* ---------- Controlador fuzzy (porte fiel do sketch.ino) ---------- */
+const trimf = (x, a, b, c) => { if (x <= a) return (a === b && x === a) ? 1 : 0; if (x >= c) return (b === c && x === c) ? 1 : 0; if (x === b) return 1; return x < b ? (b === a ? 1 : (x - a) / (b - a)) : (c === b ? 1 : (c - x) / (c - b)); };
+const trapmf = (x, a, b, c, d) => { if (x <= a) return (a === b && x === a) ? 1 : 0; if (x >= d) return (c === d && x === d) ? 1 : 0; if (x >= b && x <= c) return 1; return x < b ? (b === a ? 1 : (x - a) / (b - a)) : (d === c ? 1 : (d - x) / (d - c)); };
+const fuzzE = e => { e = clamp(e, -180, 180); return [trapmf(e, -180, -180, -10, -5), trimf(e, -10, -5, 0), trimf(e, -5, 0, 5), trimf(e, 0, 5, 10), trapmf(e, 5, 10, 180, 180)]; };
+const fuzzDE = d => { d = clamp(d, -20, 20); return [trapmf(d, -20, -20, -20, -10), trimf(d, -20, -10, 0), trimf(d, -10, 0, 10), trimf(d, 0, 10, 20), trapmf(d, 10, 20, 20, 20)]; };
+const MN = 0, PN = 1, ZE = 2, PP = 3, MP = 4, OMB = 0, OB = 1, OM = 2, OA = 3, OMA = 4;
+const RULES = [[OMA, OMA, OMA, OA, OM], [OMA, OMA, OA, OM, OB], [OMA, OA, OM, OB, OMB], [OA, OM, OB, OMB, OMB], [OM, OB, OMB, OMB, OMB]];
+const OUTN = ["MB", "B", "M", "A", "MA"], INN = ["MN", "PN", "ZE", "PP", "MP"];
+const OMF = [[0, 0, 25], [0, 25, 50], [25, 50, 75], [50, 75, 100], [75, 100, 100]];
+function infer(me, md) { const o = [0, 0, 0, 0, 0]; for (let i = 0; i < 5; i++) for (let j = 0; j < 5; j++) { const f = Math.min(me[i], md[j]); if (f > o[RULES[i][j]]) o[RULES[i][j]] = f; } return o; }
+function centroid(o) { let n = 0, d = 0; for (let s = 0; s <= 200; s++) { const u = s * .5; let m = 0; for (let k = 0; k < 5; k++) if (o[k] > 0) m = Math.max(m, Math.min(o[k], trimf(u, ...OMF[k]))); n += u * m; d += m; } return d <= 1e-6 ? 50 : clamp(n / d, 0, 100); }
+
+/* ---------- Estado ---------- */
+const S = { mode: "mqtt", paused: false, auto: null, log: [], rows: [], cur: null, hist: [], client: null,
+  sim: { th: 0, eprev: 0, k: 0, sp: 30, d: 1, auto: true, speed: 1, timer: null } };
+
+/* ---------- Gráficos ---------- */
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function mk(id, datasets, yTitle, ymin, ymax) {
+  return new Chart($(id), { type: "line", data: { labels: [], datasets: datasets.map(d => ({ pointRadius: 0, borderWidth: 2, tension: .15, ...d })) },
+    options: { animation: false, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+      scales: { x: { title: { display: true, text: "tempo (s)" }, ticks: { maxTicksLimit: 8 }, grid: { color: "#8884" } }, y: { title: { display: true, text: yTitle }, min: ymin, max: ymax, grid: { color: "#8884" } } },
+      plugins: { legend: { display: datasets.length > 1, labels: { boxWidth: 12 } } } } });
+}
+let cPv, cErr, cU;
+function buildCharts() {
+  cPv = mk("cPv", [{ label: "PV θ", borderColor: css("--pv") }, { label: "SP", borderColor: css("--sp"), borderDash: [6, 4], stepped: true, borderWidth: 1.5 }], "graus", 0, 180);
+  cErr = mk("cErr", [{ label: "erro", borderColor: css("--err") }], "graus");
+  cU = mk("cU", [{ label: "u", borderColor: css("--u"), fill: true, backgroundColor: css("--u") + "22" }], "%", 0, 100);
+}
+function refreshCharts() {
+  if (S.paused) return;
+  const r = S.rows.slice(-WIN), lab = r.map(x => (x.k * TS).toFixed(1));
+  const set = (c, ...arr) => { c.data.labels = lab; arr.forEach((a, i) => c.data.datasets[i].data = a); c.update("none"); };
+  set(cPv, r.map(x => x.pv), r.map(x => x.sp)); set(cErr, r.map(x => x.err)); set(cU, r.map(x => x.u));
+}
+
+/* ---------- Painel visual, barras e regras ---------- */
+const barsE = $("barsE"), barsDE = $("barsDE"), rulesEl = $("rules");
+function mkBars(el, title) { el.innerHTML = `<div class="note"><b>${title}</b></div>` + INN.map((n, i) => `<div class="b"><span>${n}</span><div class="t"><i id="${el.id}${i}"></i></div><span id="${el.id}v${i}">0</span></div>`).join(""); }
+mkBars(barsE, "Erro e"); mkBars(barsDE, "Variação do erro Δe");
+rulesEl.innerHTML = `<div class="h"></div>` + INN.map(n => `<div class="h">Δ${n}</div>`).join("") +
+  INN.map((n, i) => `<div class="h">${n}</div>` + INN.map((_, j) => `<div class="cell" id="r${i}${j}"><i></i><b>${OUTN[RULES[i][j]]}</b></div>`).join("")).join("");
+function setBars(id, mu) { mu.forEach((v, i) => { $(id + i).style.width = (v * 100) + "%"; $(id + "v" + i).textContent = fmt(v); }); }
+function pos(deg) { const a = (1 - deg / 180) * Math.PI; return [160 + 130 * Math.cos(a), 170 - 130 * Math.sin(a)]; }
+function drawPanel(th, sp) {
+  const [sx, sy] = pos(sp); $("sunG").setAttribute("transform", `translate(${sx},${sy})`);
+  $("panelG").setAttribute("transform", `translate(160,140) rotate(${th - 90})`);
+  $("angTxt").textContent = `θ = ${fmt(th, 1)}°`;
+}
+
+/* ---------- Métricas por degrau de set point ---------- */
+function track(row) {
+  const c = S.cur;
+  if (!c || c.sp !== row.sp) {
+    if (c && c.n > 20) pushHist(c);
+    S.cur = { sp: row.sp, start: row.k, pv0: row.pv - 0, dir: 0, ext: row.pv, lastOut: row.k, n: 0, last: [] };
+    const c2 = S.cur; c2.dir = Math.sign(row.sp - (S.rows.length > 1 ? S.rows[S.rows.length - 2].pv : 0)) || 1;
+  }
+  const m = S.cur; m.n++; m.last.push(row.pv); if (m.last.length > 10) m.last.shift(); m.u = row.u;
+  if (m.dir > 0 ? row.pv > m.ext : row.pv < m.ext) m.ext = row.pv;
+  if (Math.abs(row.pv - row.sp) > 2) m.lastOut = row.k;
+  showMetrics(m);
+}
+const metr = m => ({ ts: (m.lastOut + 1 - m.start) * TS, os: Math.max(0, m.dir * (m.ext - m.sp)), ess: m.last.reduce((a, b) => a + b, 0) / m.last.length - m.sp });
+function showMetrics(m) {
+  const x = metr(m); $("mSp").textContent = m.sp + "°";
+  $("mTs").textContent = m.n * TS > x.ts + 2 ? fmt(x.ts, 1) + " s" : "em andamento…";
+  $("mOs").textContent = fmt(x.os, 2) + "° (" + fmt(100 * x.os / m.sp, 1) + "%)";
+  $("mEss").textContent = fmt(x.ess, 2) + "°"; $("mU").textContent = fmt(m.u, 1) + " %";
+}
+function pushHist(m) { const x = metr(m); S.hist.push({ sp: m.sp, ...x }); $("hist").insertAdjacentHTML("beforeend", `<tr><td>${m.sp}°</td><td>${fmt(x.ts, 1)}</td><td>${fmt(x.os, 2)}°</td><td>${fmt(x.ess, 2)}°</td></tr>`); }
+
+/* ---------- Entrada de telemetria ---------- */
+function ingest(t) {
+  const row = { k: +t.k, sp: +t.sp, pv: +t.pv, err: +t.err, derr: +t.derr, u: +t.u, d: +t.d, auto: +t.auto };
+  if (S.rows.length && row.k < S.rows[S.rows.length - 1].k) { S.rows = []; S.cur = null; }
+  S.rows.push(row); if (S.rows.length > 5000) S.rows.shift();
+  S.auto = !!row.auto;
+  $("kPv").textContent = fmt(row.pv); $("kSp").textContent = fmt(row.sp, 1); $("kErr").textContent = fmt(row.err);
+  $("kDe").textContent = fmt(row.derr); $("kU").textContent = fmt(row.u, 1); $("kD").textContent = fmt(row.d, 1);
+  $("kK").textContent = row.k; $("kT").textContent = "t = " + fmt(row.k * TS, 1) + " s";
+  $("bAuto").textContent = "Ciclo automático: " + (S.auto ? "LIGADO" : "desligado"); $("bAuto").classList.toggle("on", S.auto);
+  document.querySelectorAll(".sp").forEach(b => b.classList.toggle("on", +b.dataset.sp === Math.round(row.sp)));
+  const me = fuzzE(row.err), md = fuzzDE(row.derr); setBars("barsE", me); setBars("barsDE", md);
+  for (let i = 0; i < 5; i++) for (let j = 0; j < 5; j++) $("r" + i + j).firstChild.style.opacity = Math.min(me[i], md[j]);
+  drawPanel(row.pv, row.sp); track(row); refreshCharts();
+}
+
+/* ---------- Comandos (MQTT ou simulação local) ---------- */
+function say(m) { S.log.unshift(new Date().toLocaleTimeString() + " " + m); S.log.length = Math.min(S.log.length, 30); $("log").innerHTML = S.log.join("<br>"); }
+function cmd(topic, payload) {
+  if (S.mode === "sim") return simCmd(topic, String(payload));
+  if (S.client && S.client.connected) { S.client.publish(T + "cmd/" + topic, String(payload)); say(`→ ${topic} = ${payload}`); }
+  else say("⚠ sem conexão MQTT: comando não enviado");
+}
+document.querySelectorAll(".sp").forEach(b => b.onclick = () => cmd("sp", b.dataset.sp));
+$("spRange").oninput = e => $("spv").textContent = e.target.value;
+$("spSend").onclick = () => cmd("sp", $("spRange").value);
+$("dRange").oninput = e => $("dv").textContent = fmt(+e.target.value, 1);
+$("dSend").onclick = () => cmd("disturbance", $("dRange").value);
+$("bAuto").onclick = () => cmd("auto", "toggle");
+$("bReset").onclick = () => { cmd("reset", "1"); S.rows = []; S.cur = null; S.hist = []; $("hist").innerHTML = "<tr><th>SP</th><th>ts (s)</th><th>Sobr.</th><th>e_ss</th></tr>"; };
+$("bPause").onclick = e => { S.paused = !S.paused; e.target.textContent = S.paused ? "Retomar gráficos" : "Pausar gráficos"; e.target.classList.toggle("on", S.paused); if (!S.paused) refreshCharts(); };
+$("bCsv").onclick = () => {
+  const csv = "k;t_s;sp;pv;erro;derro;u;d\n" + S.rows.map(r => [r.k, (r.k * TS).toFixed(1), r.sp, r.pv, r.err, r.derr, r.u, r.d].join(";").replace(/\./g, ",")).join("\n");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv" })); a.download = "telemetria_fuzzy_solar.csv"; a.click();
+};
+
+/* ---------- MQTT via WebSocket ---------- */
+function setStatus(txt, cls) { $("status").textContent = txt; $("dot").className = "dot " + (cls || ""); }
+function connectMqtt() {
+  disconnectMqtt(); setStatus("conectando ao broker…", "wait");
+  const c = mqtt.connect("wss://broker.hivemq.com:8884/mqtt", { clientId: "dash-fuzzy-" + Math.random().toString(16).slice(2, 8), reconnectPeriod: 3000 });
+  S.client = c; let last = 0;
+  c.on("connect", () => { setStatus("broker OK · aguardando telemetria…", "wait"); c.subscribe(T + "telemetry"); say("conectado ao broker.hivemq.com"); });
+  c.on("message", (_, p) => { try { ingest(JSON.parse(p.toString())); last = Date.now(); setStatus("recebendo telemetria do ESP32", "ok"); } catch (e) { say("JSON inválido"); } });
+  c.on("close", () => { if (S.client === c) setStatus("desconectado (tentando de novo)", ""); }); c.on("error", e => say("erro MQTT: " + e.message));
+  c._watch = setInterval(() => { if (c.connected && last && Date.now() - last > 3000) setStatus("broker OK · sem telemetria (Wokwi parado?)", "wait"); }, 1000);
+}
+function disconnectMqtt() { if (S.client) { clearInterval(S.client._watch); S.client.end(true); S.client = null; } }
+
+/* ---------- Simulação local (mesma lógica do loop() do sketch) ---------- */
+const AUTO = [30, 90, 150];
+function simStep() {
+  const s = S.sim; const sp = s.sp;
+  const e = s.th - sp, de = s.k === 0 ? 0 : e - s.eprev;
+  const u = centroid(infer(fuzzE(e), fuzzDE(de)));
+  const nx = clamp(.9 * s.th + .2 * u - s.d, 0, 180);
+  ingest({ k: s.k, sp, pv: nx, err: e, derr: de, u, d: s.d, auto: s.auto ? 1 : 0 });
+  s.eprev = e; s.th = nx; s.k++;
+  if (s.auto && s.k % 45 === 0) { s.idx = ((s.idx || 0) + 1) % 3; s.sp = AUTO[s.idx]; s.eprev = s.th - s.sp; }
+}
+function simCmd(t, p) {
+  const s = S.sim; say(`(sim) ${t} = ${p}`);
+  if (t === "sp") { s.sp = clamp(+p, 0, 180); s.auto = false; s.eprev = s.th - s.sp; }
+  else if (t === "disturbance") s.d = +p;
+  else if (t === "auto") s.auto = p === "toggle" ? !s.auto : (p === "1");
+  else if (t === "reset") { Object.assign(s, { th: 0, k: 0, idx: 0, sp: 30, eprev: -30 }); S.rows = []; S.cur = null; }
+}
+function startSim() { stopSim(); const s = S.sim; Object.assign(s, { th: 0, k: 0, idx: 0, sp: 30, eprev: -30, d: 1, auto: true }); S.rows = []; S.cur = null;
+  const tick = () => { for (let i = 0; i < s.speed; i++) simStep(); }; s.timer = setInterval(tick, TS * 1000); }
+function stopSim() { clearInterval(S.sim.timer); }
+$("spd").oninput = e => { S.sim.speed = +e.target.value; $("spdv").textContent = e.target.value + "×"; };
+
+/* ---------- Modo e tema ---------- */
+function setMode(m) {
+  S.mode = m; S.rows = []; S.cur = null; S.hist = []; $("hist").innerHTML = "<tr><th>SP</th><th>ts (s)</th><th>Sobr.</th><th>e_ss</th></tr>";
+  $("mMqtt").classList.toggle("on", m === "mqtt"); $("mSim").classList.toggle("on", m === "sim"); $("simOnly").hidden = m !== "sim";
+  if (m === "sim") { disconnectMqtt(); setStatus("simulação local (sem hardware)", "ok"); startSim(); } else { stopSim(); connectMqtt(); }
+}
+$("mMqtt").onclick = () => setMode("mqtt"); $("mSim").onclick = () => setMode("sim");
+$("theme").onclick = () => { const r = document.documentElement; const dark = r.dataset.theme ? r.dataset.theme === "dark" : matchMedia("(prefers-color-scheme:dark)").matches; r.dataset.theme = dark ? "light" : "dark"; [cPv, cErr, cU].forEach(c => c.destroy()); buildCharts(); refreshCharts(); };
+
+buildCharts(); drawPanel(0, 30); setMode("mqtt");
+</script>
+</body>
+</html>

@@ -19,6 +19,8 @@ O posicionamento da estrutura configura um problema clássico de controle em mal
 | Atuador | Atuador elétrico linear | $0\%$ a $100\%$ |
 | Perturbação (d) | Rajadas de vento, clima e atrito no eixo | $1^\circ/\mathrm{passo}$ |
 
+![Diagrama de blocos da malha de controle](analise/fig_diagrama_blocos.png)
+
 ## Modelagem e Calibração da Planta
 
 A dinâmica da estrutura é aproximada por um modelo discreto de primeira ordem (escolhido com base no arquivo disponibilizado e mostrado em aula):
@@ -76,7 +78,7 @@ O controlador utiliza duas entradas — erro ($\varepsilon$) e variação do err
 
 Os limites teóricos do erro são obtidos por $\varepsilon_{\max} = PV_{\max} - SP_{\min}$ e $\varepsilon_{\min} = PV_{\min} - SP_{\max}$. Considerando a faixa completa de operação do painel (0° a 180°), o universo de discurso do erro foi definido em $[-180^\circ, +180^\circ]$.
 
-A tolerância angular foi estabelecida em $\varepsilon_{\mathrm{tol}} = \pm 2^\circ$. Pela relação do cosseno aplicada à irradiância direta em módulos fotovoltaicos planos (Duffie & Beckman, 2013), um desalinhamento de 2° produz perda óptica inferior a 0,07% ($\cos(2^\circ) \approx 0,9994$), preservando a eficiência de geração sem submeter o atuador a acionamentos constantes por desvios desprezíveis.
+A tolerância angular foi estabelecida em $\varepsilon_{\mathrm{tol}} = \pm 2^\circ$. Pela relação do cosseno aplicada à irradiância direta em módulos fotovoltaicos planos (Duffie & Beckman, 2013), um desalinhamento de 2° produz perda óptica inferior a 0,07% ($\cos(2^\circ) \approx 0,9994$), preservando a eficiência de geração sem submeter o atuador a acionamentos constantes por desvios desprezíveis. Essa tolerância é uma **meta de projeto**: os resultados da seção 4.10 mostram que ela é atendida em SP2 (90°), mas não em SP1 e SP3, onde o controlador deixa erro de regime de ±6,79°.
 
 ### Universo de Discurso e Tolerância da Variação do Erro
 
@@ -117,6 +119,8 @@ Na validação em malha fechada discreta, constatou-se que utilizar diretamente 
   - `M` (triangular): $[25,\ 50,\ 75]$
   - `A` (triangular): $[50,\ 75,\ 100]$
   - `MA` (triangular): $[75,\ 100,\ 100]$
+
+![Funções de pertinência de erro, variação do erro e atuação](analise/fig_funcoes_pertinencia.png)
 
 ### Base de Regras
 
@@ -159,6 +163,94 @@ O código do simulador ([sketch.ino](sketch.ino)) está estruturado nas seis eta
 | Broker $\rightarrow$ ESP32 | `c213/fuzzy_solar_c13/cmd/auto` | `"1"`, `"0"` ou `"toggle"` | Liga/desliga o ciclo automático `30° → 90° → 150°` |
 | Broker $\rightarrow$ ESP32 | `c213/fuzzy_solar_c13/cmd/reset` | `"1"` | Reinicia a simulação ($\theta = 0^\circ$) |
 
+## 4.9 Dashboard Interativo
+
+O dashboard é um arquivo único ([dashboard/index.html](dashboard/index.html)), sem servidor próprio. Ele se conecta ao broker `broker.hivemq.com` via MQTT sobre WebSocket seguro (`wss://…:8884/mqtt`, biblioteca mqtt.js) e assina `c213/fuzzy_solar_c13/telemetry`, a mesma telemetria que o ESP32/Wokwi publica a cada 200 ms.
+
+**Entradas (comandos publicados nos tópicos `cmd/…`):**
+- botões SP1 = 30°, SP2 = 90° e SP3 = 150°, mais um controle deslizante de set point livre (0–180°);
+- controle deslizante da perturbação *d* (0 a 5 °/passo);
+- liga/desliga do ciclo automático e reinício da simulação (θ = 0°).
+
+**Visualizações em tempo real:**
+- valores atuais de θ (variável controlada), SP, erro, Δerro, saída *u*, perturbação *d* e passo/tempo;
+- gráficos de resposta temporal de θ × SP, do erro e da saída *u*, com janela de 300 passos (60 s);
+- animação do painel solar (sol = referência, painel = posição real);
+- fuzzificação ao vivo, com o grau de pertinência de erro e Δerro em cada termo, e a matriz de regras com a força de disparo de cada regra;
+- métricas calculadas ao vivo para cada degrau de SP (tempo de acomodação ±2°, sobressinal, erro de regime) e histórico por SP;
+- exportação CSV, pausa dos gráficos e tema claro/escuro.
+
+**Modo "Simulação local":** roda no próprio navegador o mesmo controlador do `sketch.ino` (mesmas funções de pertinência, regras, centroide e planta). Serve para testar o dashboard sem o Wokwi e coincide numericamente com a simulação em Python (θ = 143,21° em regime para SP = 150°).
+
+## 4.10 Resultados e Análise
+
+Condições: θ(0) = 0°, *d* = 1 °/passo, Ts = 0,2 s, 200 passos (40 s) por set point. Os resultados vêm de [analise/simulacao.py](analise/simulacao.py), que replica o `sketch.ino` sem usar `skfuzzy`. As figuras estão em [analise/](analise/).
+
+| | SP1 = 30° | SP2 = 90° | SP3 = 150° |
+|---|---|---|---|
+| Valor final de θ | 36,79° | 90,00° | 143,21° |
+| **Erro em regime** | **+6,79°** | **0,00°** | **−6,79°** |
+| Sobressinal | 6,79° (22,6 %) | 0,24° (0,27 %) | 0 (não alcança o SP) |
+| Tempo de acomodação (±2° do SP) | não acomoda | 2,0 s | não acomoda |
+| Tempo de acomodação (2 % do valor final) | 1,2 s | 2,0 s | 5,0 s |
+| Atuação em regime *u* | 23,4 % | 50,0 % | 76,6 % |
+
+Gráficos: `fig_resposta_sps.png` (resposta com a banda de ±2°), `fig_comparacao_u.png` (comparação normalizada e sinal *u*), `fig_ciclo_auto.png` (ciclo 30→90→150→30) e `fig_perturbacao.png` (degrau de vento em SP = 90°).
+
+![Resposta temporal nos três set points](analise/fig_resposta_sps.png)
+
+![Comparação normalizada e sinal de controle u](analise/fig_comparacao_u.png)
+
+![Ciclo automático 30° → 90° → 150° → 30°](analise/fig_ciclo_auto.png)
+
+![Rejeição de perturbação em SP = 90°](analise/fig_perturbacao.png)
+
+### Comentários
+
+**SP2 = 90° (ponto de projeto).** É o melhor caso: erro de regime nulo e sobressinal desprezível (0,24°). O ganho *b* foi calculado justamente para que *u* = 50 % mantenha 90° com *d* = 1 (ver 4.11). Nesse ponto a regra central (erro ZE, Δerro ZE → `M` = 50 %) coincide com a atuação que a planta exige. Acomoda em 2,0 s.
+
+**SP1 = 30° e SP3 = 150°.** A resposta é estável, sem oscilação sustentada, mas **estaciona fora da tolerância de ±2° definida no projeto**. Isso é erro de regime permanente simétrico de 6,79°, e a causa é o controlador:
+
+- O controlador é Fuzzy-PD e não tem ação integral. Em regime (Δerro = 0), o *u* depende só do erro.
+- A planta exige *u* = 20 % em 30° e 80 % em 150° (*u* = (0,1·SP + *d*)/0,2).
+- Com erro nulo, a base de regras devolve 50 %, que só serve para 90°. Para obter 20 % ou 80 %, o controlador precisa de um erro não nulo, que é o que se observa.
+- O ponto de equilíbrio confere com a conta: em 30°, 0,1·36,79 = 0,2·23,4 − 1 = 3,68.
+
+Em 30° o erro é positivo e aparece como sobressinal (θ passa do SP, sobe até 36,79° e para). Em 150° o erro é negativo (θ para em 143,21°, sem alcançar o SP). Ou seja, o "sobressinal" de 22,6 % em SP1 é, na prática, o erro de regime, e não uma oscilação.
+
+**Tempo de acomodação.** Pelo critério de ±2° em torno do SP, só o SP2 acomoda (2,0 s). Pelo critério de 2 % do valor final, que mede a velocidade da resposta, os tempos são 1,2 s, 2,0 s e 5,0 s. O SP3 é o mais lento porque o atuador é solicitado a 76,6 % e a planta tem inércia (*a* = 0,9). O SP1 é o mais rápido porque a distância percorrida é menor.
+
+**Rejeição de perturbação (`fig_perturbacao.png`).** Com SP = 90° estabilizado e *d* indo de 0 para 3 °/passo, o θ cai e estabiliza com erro de aproximadamente −1,7°. O controlador reage, mas não elimina o desvio, pelo mesmo motivo (ausência de integral).
+
+**Conclusão e melhoria.** O controlador cumpre o papel de seguir o SP com resposta rápida, estável e sem oscilação, mas o erro de regime nos extremos é um limite real do Fuzzy-PD em uma planta com perturbação constante. Duas saídas possíveis: (i) acrescentar a integral do erro (Fuzzy-PID, como sugere o material de calibração, seção 8); (ii) aumentar o ganho em torno de erro nulo, com cuidado, já que o README mostra que *b*·Kp > 1,9 gera ciclo limite.
+
+**Sobre a tolerância de ±2°.** Ela foi adotada como meta de projeto (seção de universos de discurso), mas não é implementada diretamente no controlador: o que define o comportamento são as funções de pertinência, cujo conjunto `ZE` se estende de −5° a +5°. Por isso a meta só é atingida onde a regra central coincide com a atuação exigida pela planta (SP2). Nos extremos, o desvio de 6,79° ainda representa perda óptica pequena pelo mesmo modelo do cosseno: cos(6,79°) ≈ 0,993, ou seja, cerca de 0,7%, contra 0,06% para 2°. Reduzir a largura do `ZE` para chegar a ±2° não é uma solução segura, pois o ganho resultante leva ao ciclo limite descrito acima; a correção adequada é a ação integral (Fuzzy-PID).
+
+## 4.11 Explicação da Planta
+
+A planta simula um rastreador solar de eixo único: um painel fotovoltaico de 0° a 180° (leste–oeste) movido por um atuador elétrico linear com redução, comandado por PWM (*u*, de 0 a 100 %). O modelo discretizado, com Ts = 0,2 s, é:
+
+**θ[k] = 0,9 · θ[k−1] + 0,2 · u[k] − d**
+
+| Termo | Significado físico |
+|---|---|
+| **θ[k]** | Ângulo do painel no instante atual (°), medido pelo inclinômetro. Saturado entre 0° e 180° (fins de curso mecânicos). |
+| **0,9 · θ[k−1] (a = 0,9)** | Inércia/memória. A cada passo o painel "conserva" 90 % do estado anterior, resultado da massa da estrutura e da redução do atuador. Ele não salta para a posição comandada, e a constante de tempo é de cerca de 1/(1−a) = 10 passos (2 s). O que não é conservado (10 %) volta a depender de *u* e de *d*. |
+| **0,2 · u[k] (b = 0,2)** | Efeito do atuador: cada 1 % de PWM adiciona 0,2° por passo. Com *u* = 100 % o avanço máximo é +20°/passo, o que define o universo de Δerro em [−20°, +20°]. É o ganho do motor/redução. |
+| **− d** | Perturbação: rajadas de vento e atrito no eixo que empurram o painel contra o movimento. Nominal 1 °/passo e ajustável no dashboard. |
+
+**Regime permanente.** Impondo θ[k] = θ[k−1] = θ∞: θ∞ = (b·u − d)/(1 − a) = 2·u − 10·d. O ganho estático é b/(1−a) = 2 °/%, ou seja, 100 % de PWM levaria a 190° (satura em 180°) e *u* = 0 % empurraria para 0° (θ cai até o fim de curso). Assim, todos os SPs ficam dentro da capacidade do atuador.
+
+**Calibração de *b*.** Seguindo o método do setpoint médio do material de apoio, escolhe-se *a* = 0,9 pela inércia desejada e calcula-se *b* para que, em SP_méd = 90° com *u*_méd = 50 % e *d* = 1, valha o equilíbrio:
+
+b = ((1 − a)·SP_méd + d)/u_méd = (0,1·90 + 1)/50 = 0,2
+
+(O termo +*d* aparece porque, aqui, a perturbação é subtraída e precisa ser compensada pelo atuador.)
+
+**Atuação necessária em cada ponto:** *u* = (0,1·SP + *d*)/0,2 = 20 % (30°), 50 % (90°) e 80 % (150°), com margem antes da saturação. Sem vento, ficam em 15 %, 45 % e 75 %.
+
+**Por que a perturbação importa para o controlador?** Como −*d* é constante, o atuador precisa de *u* ≠ 0 só para vencer o vento. Esse é o motivo do erro de regime em SP1 e SP3 explicado em 4.10: o controlador fuzzy PD sem integral não "aprende" o *u* de regime que cada SP exige.
+
 ## Declaração de Uso de Inteligência Artificial
 
 Ferramentas de inteligência artificial foram utilizadas como apoio pontual na elaboração deste trabalho, restringindo-se às seguintes finalidades:
@@ -166,6 +258,7 @@ Ferramentas de inteligência artificial foram utilizadas como apoio pontual na e
 1. **Busca de referências bibliográficas técnicas:** etapa utilizada para fundamentar fisicamente a escolha das tolerâncias do controlador e evitar a definição arbitrária desses valores.
 2. **Transcrição e formatação matemática:** conversão de equações previamente deduzidas pelo grupo para a sintaxe LaTeX em Markdown, visando melhorar a clareza visual e a organização da documentação.
 3. **Documentação e organização do código-fonte:** apoio na adição de comentários concisos, na separação do código em funções claras conforme a estrutura do trabalho e na integração da comunicação MQTT no simulador.
+4. **Dashboard interativo (seção 4.9):** apoio na geração do código HTML/JavaScript do dashboard (`dashboard/index.html`), incluindo a conexão MQTT via WebSocket, os gráficos em tempo real e o modo de simulação local, que reproduz no navegador a lógica do `sketch.ino`. O grupo revisou e testou a interface.
 
 Todo o código, parâmetros da planta, regras fuzzy e decisões de projeto foram revisados, validados e dominados pelos integrantes do grupo.
 
