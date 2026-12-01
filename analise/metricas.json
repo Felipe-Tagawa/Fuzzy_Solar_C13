@@ -1,0 +1,68 @@
+{
+  "SP30_d1": {
+    "sp": 30,
+    "ts_passos": null,
+    "ts_s": null,
+    "sobressinal_graus": 6.79,
+    "sobressinal_pct": 22.64,
+    "ess_graus": 6.79,
+    "u_final": 23.4,
+    "subida_10_90_s": 0.4,
+    "pico": 36.79
+  },
+  "SP30_d0": {
+    "sp": 30,
+    "ts_passos": null,
+    "ts_s": null,
+    "sobressinal_graus": 8.36,
+    "sobressinal_pct": 27.86,
+    "ess_graus": 8.36,
+    "u_final": 19.18,
+    "subida_10_90_s": 0.2,
+    "pico": 38.36
+  },
+  "SP90_d1": {
+    "sp": 90,
+    "ts_passos": 10,
+    "ts_s": 2.0,
+    "sobressinal_graus": 0.24,
+    "sobressinal_pct": 0.27,
+    "ess_graus": -0.0,
+    "u_final": 50.0,
+    "subida_10_90_s": 1.6,
+    "pico": 90.24
+  },
+  "SP90_d0": {
+    "sp": 90,
+    "ts_passos": 9,
+    "ts_s": 1.8,
+    "sobressinal_graus": 0.76,
+    "sobressinal_pct": 0.84,
+    "ess_graus": 0.73,
+    "u_final": 45.37,
+    "subida_10_90_s": 1.4,
+    "pico": 90.76
+  },
+  "SP150_d1": {
+    "sp": 150,
+    "ts_passos": null,
+    "ts_s": null,
+    "sobressinal_graus": 0.0,
+    "sobressinal_pct": 0.0,
+    "ess_graus": -6.79,
+    "u_final": 76.6,
+    "subida_10_90_s": 4.4,
+    "pico": 143.21
+  },
+  "SP150_d0": {
+    "sp": 150,
+    "ts_passos": null,
+    "ts_s": null,
+    "sobressinal_graus": 0.0,
+    "sobressinal_pct": 0.0,
+    "ess_graus": -4.96,
+    "u_final": 72.52,
+    "subida_10_90_s": 3.8,
+    "pico": 145.51
+  }
+}
