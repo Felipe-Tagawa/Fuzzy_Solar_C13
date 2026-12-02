@@ -2,13 +2,18 @@
 
 Projeto de um sistema de controle em malha fechada utilizando lógica Fuzzy-PD para o posicionamento angular de um painel fotovoltaico de eixo único.
 
-## Descrição da Aplicação
+## 4.1 Escolha da Aplicação
 
 Um rastreador solar de eixo único ajusta a inclinação de um módulo fotovoltaico ao longo do dia para acompanhar o movimento aparente do Sol no sentido Leste–Oeste (0° a 180°). Em instalações fixas, a incidência perpendicular ocorre apenas durante uma fração do dia, o que limita o aproveitamento energético. O alinhamento contínuo com o ângulo de referência busca maximizar a captação de irradiância direta.
 
 O posicionamento da estrutura configura um problema clássico de controle em malha fechada. Devido à massa do painel e à redução do atuador linear, o conjunto apresenta inércia mecânica e não responde instantaneamente ao comando: acionamentos excessivos tendem a gerar sobressinal e oscilações, enquanto esforços baixos tornam a acomodação lenta. Como o equipamento opera exposto ao tempo, perturbações como rajadas de vento e variações de atrito desviariam a posição em malha aberta. A lógica fuzzy foi escolhida por lidar bem com não linearidades difíceis de modelar com exatidão, traduzindo o comportamento desejado em regras linguísticas.
 
-## Definição do Sistema
+**Sensores, atuadores e variáveis.** O ângulo do painel é medido por um inclinômetro instalado no eixo de rotação; o atuador é um atuador elétrico linear com redução, acionado por um sinal PWM. A variável regulada é o ângulo de inclinação (θ), a variável manipulada é o acionamento do atuador (*u*) e as principais perturbações são o vento e o atrito no eixo.
+
+**Por que é um problema de controle.** O painel precisa acompanhar uma referência que muda ao longo do dia, possui inércia e sofre perturbações externas. Sem realimentação, o ângulo se afastaria do alvo; com ela, a posição medida é comparada à referência e o atuador é comandado para corrigir o erro.
+
+## 4.2 Estudo do Sistema
+
 
 | Elemento | Descrição | Faixa de Operação |
 | :--- | :--- | :--- |
@@ -21,58 +26,26 @@ O posicionamento da estrutura configura um problema clássico de controle em mal
 
 ![Diagrama de blocos da malha de controle](analise/fig_diagrama_blocos.png)
 
-## Modelagem e Calibração da Planta
+## 4.3 Set Points
 
-A dinâmica da estrutura é aproximada por um modelo discreto de primeira ordem (escolhido com base no arquivo disponibilizado e mostrado em aula):
+Foram definidos três pontos de operação que cobrem valores baixos, médios e altos da faixa de 0° a 180° do painel, correspondendo à posição aparente do Sol pela manhã, ao meio-dia e à tarde:
 
-$$
-\theta[k] = a \cdot \theta[k-1] + b \cdot u[k] - d_{\mathrm{vento}}[k]
-$$
+| Set point | Ângulo | Faixa | Atuação necessária em regime (com $d = 1^\circ$) |
+| :--- | :---: | :--- | :---: |
+| SP1 | $30^\circ$ | Baixa (manhã) | $20\%$ |
+| SP2 | $90^\circ$ | Média (meio-dia) | $50\%$ |
+| SP3 | $150^\circ$ | Alta (tarde) | $80\%$ |
 
-O coeficiente de retenção foi fixado em $a = 0,9$ (escolhido com base no material do Samuel), representando uma resposta moderada em que o painel conserva 90% do estado anterior a cada passo de amostragem.
+O SP2 coincide com o ponto médio usado na calibração da planta (seção 4.8), e SP1 e SP3 ficam simétricos em relação a ele. Assim, o controlador é avaliado no ponto de projeto e nos dois extremos da faixa, onde a atuação exigida se aproxima dos limites de 0% e 100%.
 
-O ganho do atuador ($b$) foi determinado pela condição de regime permanente no *set point* médio ($SP_{\mathrm{med}} = 90^\circ$), assumindo o atuador operando no centro da faixa ($u_{\mathrm{med}} = 50\%$) sob uma perturbação nominal constante de $d = 1^\circ$ por passo. Com $\theta[k] = \theta[k-1] = SP_{\mathrm{med}}$:
-
-$$
-SP_{\mathrm{med}} = a \cdot SP_{\mathrm{med}} + b \cdot u_{\mathrm{med}} - d
-$$
-
-$$
-b = \frac{(1 - a) \cdot SP_{\mathrm{med}} + d}{u_{\mathrm{med}}}
-$$
-
-Substituindo os parâmetros adotados:
-
-$$
-b = \frac{(1 - 0,9) \cdot 90 + 1}{50} = 0,2
-$$
-
-A equação discretizada da planta simulada resulta em:
-
-$$
-\theta[k] = 0,9 \cdot \theta[k-1] + 0,2 \cdot u[k] - d
-$$
-
-### Verificação do Atuador nos Pontos de Operação
-
-Isolando o sinal de controle $u$ na equação de regime permanente, obtém-se o percentual de atuação necessário para manter cada *set point* em equilíbrio:
-
-$$
-u = \frac{(1 - a) \cdot SP + d}{b} = \frac{0,1 \cdot SP + d}{0,2}
-$$
-
-Avaliando os três pontos de operação sob a perturbação nominal ($d = 1^\circ$) e na condição sem vento ($d = 0^\circ$):
-
-- **$SP_1 = 30^\circ$:** $u = 20\%$ com perturbação ($15\%$ sem vento), mantendo margem para redução.
-- **$SP_2 = 90^\circ$:** $u = 50\%$ com perturbação ($45\%$ sem vento), operando no centro da faixa.
-- **$SP_3 = 150^\circ$:** $u = 80\%$ com perturbação ($75\%$ sem vento), preservando folga antes da saturação para compensar rajadas adicionais.
-
-## Projeto do Controlador Fuzzy-PD
+## 4.4 Projeto do Controlador Fuzzy-PD
 
 O controlador utiliza duas entradas — erro ($\varepsilon$) e variação do erro ($\Delta\varepsilon$) — e gera o sinal de atuação ($u$) de 0% a 100%.
 
 - **Erro:** $\varepsilon = PV - SP = \theta_{\mathrm{atual}} - \theta_{\mathrm{ref}}$
 - **Variação do erro:** $\Delta\varepsilon = \varepsilon_{\mathrm{atual}} - \varepsilon_{\mathrm{anterior}}$ (para um *set point* fixo, equivale a $\theta[k] - \theta[k-1]$)
+
+## 4.5 Fuzzificação
 
 ### Universo de Discurso e Tolerância do Erro
 
@@ -122,9 +95,10 @@ Na validação em malha fechada discreta, constatou-se que utilizar diretamente 
 
 ![Funções de pertinência de erro, variação do erro e atuação](analise/fig_funcoes_pertinencia.png)
 
-### Base de Regras
+## 4.6 Base de Regras
 
-A base de regras relaciona o erro ($\varepsilon$) e a variação do erro ($\Delta\varepsilon$) para determinar o nível de atuação ($u$), empregando o operador mínimo (lógica E) na combinação dos antecedentes e o operador máximo (lógica OU) na agregação das regras ativadas - assim como mostrado pelo monitor.
+
+A base de regras relaciona o erro ($\varepsilon$) e a variação do erro ($\Delta\varepsilon$) para determinar o nível de atuação ($u$), empregando o operador mínimo (lógica E) na combinação dos antecedentes e o operador máximo (lógica OU) na agregação das regras ativadas.
 
 | $\varepsilon \setminus \Delta\varepsilon$ | MN | PN | ZE | PP | MP |
 | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -134,14 +108,15 @@ A base de regras relaciona o erro ($\varepsilon$) e a variação do erro ($\Delt
 | **PP** | A | M | B | MB | MB |
 | **MP** | M | B | MB | MB | MB |
 
-A construção da matriz baseou-se na simetria diagonal implementada em sala.
+A matriz segue uma simetria em torno da diagonal secundária: quanto maior o erro e a tendência de afastamento do alvo, maior a atuação, e quanto mais o painel se aproxima do alvo, menor a atuação.
 
 - **Erro negativo e variação negativa ($\varepsilon < 0$, $\Delta\varepsilon < 0$):** o painel está abaixo do ângulo de referência e continua descendo, afastando-se do alvo. Aplica-se atuação forte (`MA` ou `A`) para reverter a queda e elevar a estrutura.
 - **Erro negativo e variação positiva ($\varepsilon < 0$, $\Delta\varepsilon > 0$):** o painel ainda está abaixo da referência, mas já se movimenta para cima em direção ao alvo. A atuação é reduzida gradualmente (`A` para `M`) para amortecer a aproximação e evitar sobressinal.
 - **Erro positivo e variação negativa ($\varepsilon > 0$, $\Delta\varepsilon < 0$):** o painel encontra-se acima do alvo, porém já está descendo em direção ao *set point*. Mantém-se atuação moderada (`M` ou `B`) para frear a descida e impedir que o ângulo ultrapasse a referência para baixo.
 - **Erro positivo e variação positiva ($\varepsilon > 0$, $\Delta\varepsilon > 0$):** o painel está acima da referência e continua subindo. Reduz-se fortemente o comando (`B` ou `MB`) para conter o avanço e trazer a placa de volta ao ângulo desejado.
 
-### Inferência e Defuzzificação
+## 4.7 Inferência e Defuzzificação
+
 
 Após a inferência pelo método de Mamdani e a agregação das regras ativas, o conjunto fuzzy resultante $\mu_{\mathrm{agg}}(u)$ é convertido em um valor numérico único pelo método do centroide:
 
@@ -149,11 +124,69 @@ $$
 u^* = \frac{\sum_{i=1}^{N} u_i \cdot \mu_{\mathrm{agg}}(u_i)}{\sum_{i=1}^{N} \mu_{\mathrm{agg}}(u_i)}
 $$
 
-## Integração MQTT
+## 4.8 Modelagem e Implementação da Planta
 
-O código do simulador ([sketch.ino](sketch.ino)) está estruturado nas seis etapas de controle — **leitura**, **fuzzificação**, **inferência**, **defuzzificação**, **atuação** e **publicação** — e se conecta ao broker MQTT público `broker.hivemq.com` (porta `1883`) utilizando a rede virtual `Wokwi-GUEST` e a biblioteca `PubSubClient` declarada em [libraries.txt](libraries.txt).
+A planta é uma simulação discreta executada no próprio código do controlador (`sketch.ino`, no simulador Wokwi), sem uso da biblioteca `skfuzzy`. A explicação física de cada termo está na seção 4.11.
 
-### Tópicos MQTT
+
+A dinâmica da estrutura é aproximada por um modelo discreto de primeira ordem (conforme o material de apoio de calibração da planta fornecido na disciplina):
+
+$$
+\theta[k] = a \cdot \theta[k-1] + b \cdot u[k] - d_{\mathrm{vento}}[k]
+$$
+
+O coeficiente de retenção foi fixado em $a = 0,9$ (valor inicial recomendado pelo material de apoio de calibração), representando uma resposta moderada em que o painel conserva 90% do estado anterior a cada passo de amostragem.
+
+O ganho do atuador ($b$) foi determinado pela condição de regime permanente no *set point* médio ($SP_{\mathrm{med}} = 90^\circ$), assumindo o atuador operando no centro da faixa ($u_{\mathrm{med}} = 50\%$) sob uma perturbação nominal constante de $d = 1^\circ$ por passo. Com $\theta[k] = \theta[k-1] = SP_{\mathrm{med}}$:
+
+$$
+SP_{\mathrm{med}} = a \cdot SP_{\mathrm{med}} + b \cdot u_{\mathrm{med}} - d
+$$
+
+$$
+b = \frac{(1 - a) \cdot SP_{\mathrm{med}} + d}{u_{\mathrm{med}}}
+$$
+
+Substituindo os parâmetros adotados:
+
+$$
+b = \frac{(1 - 0,9) \cdot 90 + 1}{50} = 0,2
+$$
+
+A equação discretizada da planta simulada resulta em:
+
+$$
+\theta[k] = 0,9 \cdot \theta[k-1] + 0,2 \cdot u[k] - d
+$$
+
+### Verificação do Atuador nos Pontos de Operação
+
+Isolando o sinal de controle $u$ na equação de regime permanente, obtém-se o percentual de atuação necessário para manter cada *set point* em equilíbrio:
+
+$$
+u = \frac{(1 - a) \cdot SP + d}{b} = \frac{0,1 \cdot SP + d}{0,2}
+$$
+
+Avaliando os três pontos de operação sob a perturbação nominal ($d = 1^\circ$) e na condição sem vento ($d = 0^\circ$):
+
+- **$SP_1 = 30^\circ$:** $u = 20\%$ com perturbação ($15\%$ sem vento), mantendo margem para redução.
+- **$SP_2 = 90^\circ$:** $u = 50\%$ com perturbação ($45\%$ sem vento), operando no centro da faixa.
+- **$SP_3 = 150^\circ$:** $u = 80\%$ com perturbação ($75\%$ sem vento), preservando folga antes da saturação para compensar rajadas adicionais.
+
+### 4.8.1 Implementação no ESP32 e Integração MQTT
+
+O código do simulador ([sketch.ino](sketch.ino)) está organizado nas seis etapas de controle exigidas, cada uma em funções próprias, e se conecta ao broker MQTT público `broker.hivemq.com` (porta `1883`) pela rede virtual `Wokwi-GUEST`, usando a biblioteca `PubSubClient` declarada em [libraries.txt](libraries.txt).
+
+| Etapa | Funções em `sketch.ino` |
+| :--- | :--- |
+| Leitura | `readInputs()`, `readHardwareInputs()` |
+| Fuzzificação | `fuzzifyInputs()`, `fuzzifyError()`, `fuzzifyDeltaError()` |
+| Inferência | `inferFuzzyRules()` |
+| Defuzzificação | `defuzzifyCentroid()` |
+| Atuação | `applyActuation()`, `stepPlant()` |
+| Publicação | `publishTelemetry()` |
+
+#### Tópicos MQTT
 
 | Direção | Tópico | Payload | Função |
 | :--- | :--- | :--- | :--- |
@@ -222,9 +255,9 @@ Em 30° o erro é positivo e aparece como sobressinal (θ passa do SP, sobe até
 
 **Rejeição de perturbação (`fig_perturbacao.png`).** Com SP = 90° estabilizado e *d* indo de 0 para 3 °/passo, o θ cai e estabiliza com erro de aproximadamente −1,7°. O controlador reage, mas não elimina o desvio, pelo mesmo motivo (ausência de integral).
 
-**Conclusão e melhoria.** O controlador cumpre o papel de seguir o SP com resposta rápida, estável e sem oscilação, mas o erro de regime nos extremos é um limite real do Fuzzy-PD em uma planta com perturbação constante. Duas saídas possíveis: (i) acrescentar a integral do erro (Fuzzy-PID, como sugere o material de calibração, seção 8); (ii) aumentar o ganho em torno de erro nulo, com cuidado, já que o README mostra que *b*·Kp > 1,9 gera ciclo limite.
+**Conclusão e melhoria.** O controlador cumpre o papel de seguir o SP com resposta rápida, estável e sem oscilação, mas o erro de regime nos extremos é um limite real do Fuzzy-PD em uma planta com perturbação constante. Duas saídas possíveis: (i) acrescentar a integral do erro (Fuzzy-PID, como indica o material de apoio de calibração); (ii) aumentar o ganho em torno de erro nulo, com cuidado, já que, como visto na seção 4.5, *b*·Kp > 1,9 gera ciclo limite.
 
-**Sobre a tolerância de ±2°.** Ela foi adotada como meta de projeto (seção de universos de discurso), mas não é implementada diretamente no controlador: o que define o comportamento são as funções de pertinência, cujo conjunto `ZE` se estende de −5° a +5°. Por isso a meta só é atingida onde a regra central coincide com a atuação exigida pela planta (SP2). Nos extremos, o desvio de 6,79° ainda representa perda óptica pequena pelo mesmo modelo do cosseno: cos(6,79°) ≈ 0,993, ou seja, cerca de 0,7%, contra 0,06% para 2°. Reduzir a largura do `ZE` para chegar a ±2° não é uma solução segura, pois o ganho resultante leva ao ciclo limite descrito acima; a correção adequada é a ação integral (Fuzzy-PID).
+**Sobre a tolerância de ±2°.** Ela foi adotada como meta de projeto (seção 4.5), mas não é implementada diretamente no controlador: o que define o comportamento são as funções de pertinência, cujo conjunto `ZE` se estende de −5° a +5°. Por isso a meta só é atingida onde a regra central coincide com a atuação exigida pela planta (SP2). Nos extremos, o desvio de 6,79° ainda representa perda óptica pequena pelo mesmo modelo do cosseno: cos(6,79°) ≈ 0,993, ou seja, cerca de 0,7%, contra 0,06% para 2°. Reduzir a largura do `ZE` para chegar a ±2° não é uma solução segura, pois o ganho resultante leva ao ciclo limite descrito acima; a correção adequada é a ação integral (Fuzzy-PID).
 
 ## 4.11 Explicação da Planta
 
