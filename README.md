@@ -2,6 +2,8 @@
 
 Projeto de um sistema de controle em malha fechada utilizando lógica Fuzzy-PD para o posicionamento angular de um painel fotovoltaico de eixo único.
 
+**Vídeo de demonstração:** [Assista no YouTube](https://youtu.be/hdrm99ZZxzg)
+
 ## 4.1 Escolha da Aplicação
 
 Um rastreador solar de eixo único ajusta a inclinação de um módulo fotovoltaico ao longo do dia para acompanhar o movimento aparente do Sol no sentido Leste–Oeste (0° a 180°). Em instalações fixas, a incidência perpendicular ocorre apenas durante uma fração do dia, o que limita o aproveitamento energético. O alinhamento contínuo com o ângulo de referência busca maximizar a captação de irradiância direta.
